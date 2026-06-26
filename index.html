@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калкулатор за квадратура</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <section class="panel input-panel">
+      <div class="title-row">
+        <div>
+          <h1>Калкулатор за квадратура</h1>
+          <p>Постави размерите ред по ред. Пример: 0,85 х 2,10м</p>
+        </div>
+        <button id="clearButton" type="button" title="Изчисти">Изчисти</button>
+      </div>
+
+      <textarea id="valuesInput" spellcheck="false">0,85 х 2,10м
+0,85 х 1,25м
+3,14 х 3,14м
+3,14 х 1м</textarea>
+
+      <div class="actions">
+        <button id="calculateButton" type="button">Изчисли</button>
+        <button id="copyButton" type="button">Копирай резултата</button>
+      </div>
+    </section>
+
+    <section class="panel result-panel" aria-live="polite">
+      <p class="label">Обща площ</p>
+      <div class="total"><span id="totalValue">15,85</span> м²</div>
+      <p id="detailsText" class="details">4 реда, 15,8471 м² точно</p>
+    </section>
+
+    <section class="panel table-panel">
+      <table>
+        <thead>
+          <tr>
+            <th>Размер</th>
+            <th>Площ</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+      <p id="emptyMessage" class="empty" hidden>Няма разпознати размери. Напиши например: 0,85 х 2,10м</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
