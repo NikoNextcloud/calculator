@@ -56,10 +56,37 @@ p {
   color: #5d6b65;
 }
 
+.unit-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.unit-row label {
+  margin: 0;
+  color: #6a756f;
+  font-weight: 700;
+  text-transform: uppercase;
+  font-size: 13px;
+}
+
+#unitSelect {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #c8d5d0;
+  border-radius: 8px;
+  background: #fbfdfc;
+  color: #17211d;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 textarea {
   width: 100%;
   min-height: 300px;
-  margin-top: 18px;
+  margin-top: 14px;
   padding: 16px;
   resize: vertical;
   border: 1px solid #c8d5d0;
@@ -107,6 +134,70 @@ textarea:focus {
 .upload-hint {
   margin-top: 8px;
   font-size: 13px;
+}
+
+/* Gemini API ключ */
+.ai-settings {
+  margin-top: 12px;
+  border: 1px solid #dce5e1;
+  border-radius: 8px;
+  background: #fbfdfc;
+  padding: 10px 12px;
+}
+
+.ai-settings summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+  color: #35443e;
+}
+
+.ai-settings-body {
+  margin-top: 10px;
+}
+
+.ai-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.nowrap {
+  white-space: nowrap;
+  font-weight: 700;
+  color: #1f5a49;
+}
+
+.key-row {
+  display: flex;
+  gap: 8px;
+}
+
+#apiKeyInput {
+  flex: 1;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #c8d5d0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #17211d;
+  font-size: 15px;
+  outline: none;
+}
+
+#apiKeyInput:focus {
+  border-color: #2f7d66;
+  box-shadow: 0 0 0 3px rgba(47, 125, 102, 0.14);
+}
+
+.key-status {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #6a756f;
+}
+
+.key-status.ok {
+  color: #1f6b45;
+  font-weight: 700;
 }
 
 .ocr-status {

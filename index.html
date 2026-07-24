@@ -12,15 +12,23 @@
       <div class="title-row">
         <div>
           <h1>Калкулатор за квадратура</h1>
-          <p>Постави размерите ред по ред. Пример: 0,85 х 2,10м</p>
+          <p>Постави размерите ред по ред. Пример: 400 х 180 - 1</p>
         </div>
         <button id="clearButton" type="button" title="Изчисти">Изчисти</button>
       </div>
 
-      <textarea id="valuesInput" spellcheck="false">0,85 х 2,10м
-0,85 х 1,25м
-3,14 х 3,14м
-3,14 х 1м</textarea>
+      <div class="unit-row">
+        <label for="unitSelect">Мерни единици</label>
+        <select id="unitSelect">
+          <option value="cm">Сантиметри (см → м²)</option>
+          <option value="mm">Милиметри (мм → м²)</option>
+          <option value="m">Метри (м → м²)</option>
+        </select>
+      </div>
+
+      <textarea id="valuesInput" spellcheck="false">400 х 180 - 1
+250 х 80 - 1
+300 х 300 - 1</textarea>
 
       <div class="upload-row">
         <label class="upload-label" for="imageInput">
@@ -28,8 +36,25 @@
           <span>Качи снимка с размери</span>
         </label>
         <input id="imageInput" type="file" accept="image/*" capture="environment" hidden>
-        <p class="upload-hint">Разпознава написаните размери от снимката и ги добавя автоматично.</p>
+        <p class="upload-hint">Разпознава написаните размери (включително ръкопис) чрез Gemini AI и ги добавя автоматично.</p>
       </div>
+
+      <details class="ai-settings" id="aiSettings">
+        <summary>Gemini API ключ (настройва се веднъж)</summary>
+        <div class="ai-settings-body">
+          <p class="ai-hint">
+            Въведи своя Google Gemini API ключ. Пази се само в този браузър (localStorage), не се качва в GitHub.
+            Ключ се взима безплатно от <span class="nowrap">aistudio.google.com/apikey</span>.
+          </p>
+          <div class="key-row">
+            <input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false"
+                   placeholder="Постави Gemini API ключ тук">
+            <button id="saveKeyButton" type="button">Запази</button>
+          </div>
+          <p id="keyStatus" class="key-status"></p>
+        </div>
+      </details>
+
       <p id="ocrStatus" class="ocr-status" hidden></p>
       <img id="imagePreview" class="image-preview" alt="Преглед на качената снимка" hidden>
 
@@ -41,8 +66,8 @@
 
     <section class="panel result-panel" aria-live="polite">
       <p class="label">Обща площ</p>
-      <div class="total"><span id="totalValue">15,85</span> м²</div>
-      <p id="detailsText" class="details">4 реда, 15,8471 м² точно</p>
+      <div class="total"><span id="totalValue">0,00</span> м²</div>
+      <p id="detailsText" class="details">0 реда, 0 м² точно</p>
 
       <div class="adjust-block">
         <label class="adjust-label" for="adjustmentInput">Корекция на сбора</label>
@@ -54,7 +79,7 @@
         <p class="adjust-hint">Въведи знак (+ - × ÷) и число, за да коригираш общия сбор. Може и няколко: +20 -5</p>
         <div class="final-total">
           <span class="final-label">Краен резултат</span>
-          <span><span id="finalValue">15,85</span> м²</span>
+          <span><span id="finalValue">0,00</span> м²</span>
         </div>
       </div>
     </section>
@@ -69,11 +94,10 @@
         </thead>
         <tbody id="resultsBody"></tbody>
       </table>
-      <p id="emptyMessage" class="empty" hidden>Няма разпознати размери. Напиши например: 0,85 х 2,10м</p>
+      <p id="emptyMessage" class="empty" hidden>Няма разпознати размери. Напиши например: 400 х 180 - 1</p>
     </section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -12,12 +12,30 @@ const ocrStatus = document.getElementById("ocrStatus");
 const adjustmentInput = document.getElementById("adjustmentInput");
 const adjustClearButton = document.getElementById("adjustClearButton");
 const finalValue = document.getElementById("finalValue");
+const unitSelect = document.getElementById("unitSelect");
+const apiKeyInput = document.getElementById("apiKeyInput");
+const saveKeyButton = document.getElementById("saveKeyButton");
+const keyStatus = document.getElementById("keyStatus");
+const aiSettings = document.getElementById("aiSettings");
+
+// Колко от избраните единици се съдържат в 1 метър (за преобразуване към м²).
+const UNIT_PER_METER = { m: 1, cm: 100, mm: 1000 };
+
+// Gemini модели, които се пробват последователно (при 404/429/5xx се минава към следващия).
+const GEMINI_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-flash-latest",
+  "gemini-2.5-flash-lite",
+];
+
+const KEY_STORAGE = "calc_gemini_api_key";
+const UNIT_STORAGE = "calc_unit";
 
 // Последно изчисленият сбор (без корекция), пази се за полето "Корекция на сбора".
 let currentTotal = 0;
 
 function parseNumber(value) {
-  return Number(value.replace(",", "."));
+  return Number(String(value).replace(",", "."));
 }
 
 function formatNumber(value, digits = 2) {
@@ -34,6 +52,17 @@ function formatExact(value) {
   });
 }
 
+function unitLabel() {
+  const map = { m: "м", cm: "см", mm: "мм" };
+  return map[unitSelect.value] || "см";
+}
+
+// Преобразува размер (в избраните единици) към метри.
+function toMeters(value) {
+  const perMeter = UNIT_PER_METER[unitSelect.value] || 100;
+  return value / perMeter;
+}
+
 function parseLine(line) {
   const cleaned = line
     .trim()
@@ -44,7 +73,11 @@ function parseLine(line) {
     return null;
   }
 
-  const match = cleaned.match(/(\d+(?:[,.]\d+)?)\s*(?:x|\*)\s*(\d+(?:[,.]\d+)?)/i);
+  // Формат: ШИРИНА x ВИСОЧИНА [ - БРОЙ ].
+  // Разделителят за размер е x или *; броят е след "-", "x" или "*".
+  const match = cleaned.match(
+    /(\d+(?:[,.]\d+)?)\s*(?:x|\*)\s*(\d+(?:[,.]\d+)?)(?:\s*(?:-|x|\*)\s*(\d+(?:[,.]\d+)?))?/i
+  );
 
   if (!match) {
     return {
@@ -55,12 +88,15 @@ function parseLine(line) {
 
   const width = parseNumber(match[1]);
   const height = parseNumber(match[2]);
-  const area = width * height;
+  const count = match[3] ? parseNumber(match[3]) : 1;
+  // Площта се смята в м²: размерите се преобразуват към метри, после × брой.
+  const area = toMeters(width) * toMeters(height) * count;
 
   return {
     original: line,
     width,
     height,
+    count,
     area,
   };
 }
@@ -75,6 +111,8 @@ function calculate() {
   const total = validRows.reduce((sum, row) => sum + row.area, 0);
   currentTotal = total;
 
+  const unit = unitLabel();
+
   resultsBody.innerHTML = "";
   rows.forEach((row) => {
     const tr = document.createElement("tr");
@@ -86,7 +124,8 @@ function calculate() {
       areaCell.textContent = "не е разпознато";
       areaCell.className = "invalid";
     } else {
-      sizeCell.textContent = `${formatExact(row.width)} x ${formatExact(row.height)} м`;
+      const countText = row.count && row.count !== 1 ? ` × ${formatExact(row.count)} бр.` : "";
+      sizeCell.textContent = `${formatExact(row.width)} x ${formatExact(row.height)} ${unit}${countText}`;
       areaCell.textContent = `${formatExact(row.area)} м²`;
     }
 
@@ -159,40 +198,183 @@ function applyAdjustment(base, expression) {
 
 function updateAdjustment() {
   const expression = adjustmentInput.value;
-  const { result, valid, empty } = applyAdjustment(currentTotal, expression);
+  const { result, valid } = applyAdjustment(currentTotal, expression);
 
   adjustmentInput.classList.toggle("adjust-invalid", !valid && expression.trim() !== "");
 
-  if (!valid) {
-    finalValue.textContent = formatNumber(currentTotal);
-    return;
-  }
-
-  finalValue.textContent = formatNumber(result);
-  return empty;
+  finalValue.textContent = formatNumber(valid ? result : currentTotal);
 }
 
-// --- Разпознаване на размери от снимка (OCR) -----------------------------
-function extractDimensions(text) {
-  const normalized = text
-    .replace(/[×хХ·*]/g, "x")
-    .replace(/[Xх]/g, "x");
+// --- Gemini API ключ -----------------------------------------------------
+function getApiKey() {
+  try {
+    return localStorage.getItem(KEY_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
 
-  const regex = /(\d+(?:[.,]\d+)?)\s*x\s*(\d+(?:[.,]\d+)?)\s*(?:м|m|М)?/gi;
-  const found = [];
-  let match;
+function refreshKeyStatus() {
+  const key = getApiKey();
+  if (key) {
+    keyStatus.textContent = `Ключът е запазен (…${key.slice(-4)}).`;
+    keyStatus.className = "key-status ok";
+  } else {
+    keyStatus.textContent = "Още няма запазен ключ.";
+    keyStatus.className = "key-status";
+  }
+}
 
-  while ((match = regex.exec(normalized)) !== null) {
-    const width = match[1].replace(".", ",");
-    const height = match[2].replace(".", ",");
-    found.push(`${width} х ${height}м`);
+function saveApiKey() {
+  const key = apiKeyInput.value.trim();
+  try {
+    if (key) {
+      localStorage.setItem(KEY_STORAGE, key);
+    } else {
+      localStorage.removeItem(KEY_STORAGE);
+    }
+  } catch {
+    /* localStorage може да е недостъпен */
+  }
+  apiKeyInput.value = "";
+  refreshKeyStatus();
+}
+
+// --- Разчитане на снимка чрез Gemini vision ------------------------------
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result);
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+const GEMINI_PROMPT = [
+  "Разчети ръкописната или печатна бележка със размери на правоъгълници.",
+  "Всеки ред е във формат: ШИРИНА x ВИСОЧИНА - БРОЙ.",
+  "Разделителят между ширина и височина може да е x, х, ×, * или подобен.",
+  "След тире (или знак минус) е броят (количеството). Ако липсва брой, използвай 1.",
+  "Върни числата точно както са написани (само цифри, десетичните с точка), без мерни единици.",
+  "Извлечи ВСИЧКИ редове. Ако няма размери, върни празен списък.",
+].join(" ");
+
+const GEMINI_SCHEMA = {
+  type: "object",
+  properties: {
+    rows: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          width: { type: "number" },
+          height: { type: "number" },
+          count: { type: "number" },
+        },
+        required: ["width", "height", "count"],
+      },
+    },
+  },
+  required: ["rows"],
+};
+
+async function requestGemini(model, apiKey, base64, mimeType) {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: GEMINI_PROMPT },
+              { inline_data: { mime_type: mimeType || "image/jpeg", data: base64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: GEMINI_SCHEMA,
+          maxOutputTokens: 4000,
+        },
+      }),
+    }
+  );
+
+  const payload = await response.json().catch(() => null);
+  return { response, payload };
+}
+
+function extractGeminiRows(payload) {
+  const text = (payload?.candidates ?? [])
+    .flatMap((candidate) => candidate.content?.parts ?? [])
+    .map((part) => part.text ?? "")
+    .join("")
+    .trim();
+
+  if (!text) {
+    return [];
   }
 
-  return found;
+  try {
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed?.rows) ? parsed.rows : [];
+  } catch {
+    return [];
+  }
+}
+
+async function readWithGemini(file, apiKey) {
+  const base64 = await fileToBase64(file);
+  const failures = [];
+
+  for (const model of GEMINI_MODELS) {
+    const { response, payload } = await requestGemini(model, apiKey, base64, file.type);
+
+    if (response.ok && !payload?.error) {
+      return extractGeminiRows(payload);
+    }
+
+    const status = response.status;
+    const message = payload?.error?.message || `HTTP ${status}`;
+    failures.push(message);
+
+    if (status === 401 || status === 400) {
+      throw new Error(
+        status === 401
+          ? "Gemini API ключът е невалиден или изтекъл. Провери го в настройките."
+          : `Gemini отхвърли заявката: ${message}`
+      );
+    }
+    // 404/429/5xx -> пробвай следващия модел.
+  }
+
+  throw new Error(`Gemini не успя да разчете снимката. ${failures.at(-1) || ""}`);
 }
 
 async function handleImage(file) {
   if (!file) {
+    return;
+  }
+
+  const apiKey = getApiKey();
+  if (!apiKey) {
+    aiSettings.open = true;
+    ocrStatus.hidden = false;
+    ocrStatus.className = "ocr-status error";
+    ocrStatus.textContent =
+      "Липсва Gemini API ключ. Въведи го в „Gemini API ключ" по-долу и опитай пак.";
+    imageInput.value = "";
+    apiKeyInput.focus();
     return;
   }
 
@@ -201,30 +383,20 @@ async function handleImage(file) {
 
   ocrStatus.hidden = false;
   ocrStatus.className = "ocr-status working";
-
-  if (typeof Tesseract === "undefined") {
-    ocrStatus.className = "ocr-status error";
-    ocrStatus.textContent =
-      "OCR библиотеката не е заредена. За разчитане на снимки е нужна интернет връзка.";
-    return;
-  }
-
-  ocrStatus.textContent = "Разчитане на снимката…";
+  ocrStatus.textContent = "Разчитане на снимката с Gemini…";
 
   try {
-    const { data } = await Tesseract.recognize(file, "eng", {
-      logger: (message) => {
-        if (message.status === "recognizing text") {
-          ocrStatus.textContent = `Разчитане на снимката… ${Math.round(
-            message.progress * 100
-          )}%`;
-        }
-      },
-    });
+    const rows = await readWithGemini(file, apiKey);
+    const lines = rows
+      .filter((row) => Number.isFinite(row.width) && Number.isFinite(row.height))
+      .map((row) => {
+        const width = formatExact(row.width);
+        const height = formatExact(row.height);
+        const count = Number.isFinite(row.count) && row.count > 0 ? Math.round(row.count) : 1;
+        return `${width} х ${height} - ${count}`;
+      });
 
-    const dimensions = extractDimensions(data.text || "");
-
-    if (dimensions.length === 0) {
+    if (lines.length === 0) {
       ocrStatus.className = "ocr-status error";
       ocrStatus.textContent =
         "Не са разпознати размери в снимката. Опитай с по-ясна снимка или ги въведи ръчно.";
@@ -232,19 +404,17 @@ async function handleImage(file) {
     }
 
     const existing = input.value.trim();
-    input.value = existing
-      ? `${existing}\n${dimensions.join("\n")}`
-      : dimensions.join("\n");
+    input.value = existing ? `${existing}\n${lines.join("\n")}` : lines.join("\n");
 
     calculate();
 
     ocrStatus.className = "ocr-status success";
-    ocrStatus.textContent = `Добавени ${dimensions.length} ${
-      dimensions.length === 1 ? "размер" : "размера"
+    ocrStatus.textContent = `Добавени ${lines.length} ${
+      lines.length === 1 ? "ред" : "реда"
     } от снимката. Провери ги преди изчисление.`;
   } catch (error) {
     ocrStatus.className = "ocr-status error";
-    ocrStatus.textContent = "Грешка при разчитане на снимката. Опитай отново.";
+    ocrStatus.textContent = error?.message || "Грешка при разчитане на снимката. Опитай отново.";
     console.error(error);
   } finally {
     // Позволява повторно качване на същия файл.
@@ -275,8 +445,28 @@ async function copyResult() {
   }
 }
 
+// --- Инициализация и събития ---------------------------------------------
+function restoreUnit() {
+  try {
+    const saved = localStorage.getItem(UNIT_STORAGE);
+    if (saved && UNIT_PER_METER[saved]) {
+      unitSelect.value = saved;
+    }
+  } catch {
+    /* localStorage може да е недостъпен */
+  }
+}
+
 calculateButton.addEventListener("click", calculate);
 input.addEventListener("input", calculate);
+unitSelect.addEventListener("change", () => {
+  try {
+    localStorage.setItem(UNIT_STORAGE, unitSelect.value);
+  } catch {
+    /* игнорирай */
+  }
+  calculate();
+});
 clearButton.addEventListener("click", () => {
   input.value = "";
   input.focus();
@@ -292,5 +482,8 @@ adjustClearButton.addEventListener("click", () => {
   adjustmentInput.focus();
   updateAdjustment();
 });
+saveKeyButton.addEventListener("click", saveApiKey);
 
+restoreUnit();
+refreshKeyStatus();
 calculate();
