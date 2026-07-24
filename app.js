@@ -283,13 +283,15 @@ const GEMINI_SCHEMA = {
 };
 
 async function requestGemini(model, apiKey, base64, mimeType) {
+  // Ключът се подава като параметър в URL-а (?key=), а НЕ като header.
+  // Браузърът (CORS) разрешава само header "content-type" за този endpoint,
+  // затова header "x-goog-api-key" би бил блокиран.
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
         contents: [
@@ -345,20 +347,28 @@ async function readWithGemini(file, apiKey) {
     }
 
     const status = response.status;
+    const reason = payload?.error?.details?.find?.((d) => d.reason)?.reason;
     const message = payload?.error?.message || `HTTP ${status}`;
     failures.push(message);
 
-    if (status === 401 || status === 400) {
+    // Невалиден ключ или отказан достъп -> няма смисъл да се пробват други модели.
+    if (status === 401 || reason === "API_KEY_INVALID") {
       throw new Error(
-        status === 401
-          ? "Gemini API ключът е невалиден или изтекъл. Провери го в настройките."
-          : `Gemini отхвърли заявката: ${message}`
+        "Gemini API ключът е невалиден или изтекъл. Провери го в секцията „Gemini API ключ“."
       );
     }
-    // 404/429/5xx -> пробвай следващия модел.
+    if (status === 403) {
+      throw new Error(
+        "Gemini API ключът няма достъп. Провери дали ключът е активен в Google AI Studio."
+      );
+    }
+    if (status === 400 && reason !== "API_KEY_INVALID") {
+      throw new Error(`Gemini отхвърли заявката: ${message}`);
+    }
+    // 404 (моделът липсва), 429 (лимит), 5xx -> пробвай следващия модел.
   }
 
-  throw new Error(`Gemini не успя да разчете снимката. ${failures.at(-1) || ""}`);
+  throw new Error(`Gemini не успя да разчете снимката. Последна грешка: ${failures.at(-1) || "неизвестна"}`);
 }
 
 async function handleImage(file) {
@@ -372,7 +382,7 @@ async function handleImage(file) {
     ocrStatus.hidden = false;
     ocrStatus.className = "ocr-status error";
     ocrStatus.textContent =
-      "Липсва Gemini API ключ. Въведи го в „Gemini API ключ" по-долу и опитай пак.";
+      "Липсва Gemini API ключ. Отвори секцията Gemini API ключ по-долу, въведи го и опитай пак.";
     imageInput.value = "";
     apiKeyInput.focus();
     return;
@@ -390,8 +400,9 @@ async function handleImage(file) {
     const lines = rows
       .filter((row) => Number.isFinite(row.width) && Number.isFinite(row.height))
       .map((row) => {
-        const width = formatExact(row.width);
-        const height = formatExact(row.height);
+        // Без разделител за хиляди (за да не се счупи повторното парсване на реда).
+        const width = String(row.width).replace(".", ",");
+        const height = String(row.height).replace(".", ",");
         const count = Number.isFinite(row.count) && row.count > 0 ? Math.round(row.count) : 1;
         return `${width} х ${height} - ${count}`;
       });
